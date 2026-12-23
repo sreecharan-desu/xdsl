@@ -396,6 +396,9 @@ class AllocOpToMemRef(RewritePattern):
 
 @dataclass
 class ApplyOpFieldSubviews(RewritePattern):
+    return_targets: dict[ApplyOp, list[SSAValue | None]]
+    return_origins: dict[ApplyOp, list[IndexAttr | None]]
+
     @op_type_rewrite_pattern
     def match_and_rewrite(self, op: ApplyOp, rewriter: PatternRewriter, /):
         if not any(isinstance(arg.type, FieldType) for arg in op.args):
@@ -414,6 +417,10 @@ class ApplyOpFieldSubviews(RewritePattern):
             attributes=op.attributes,
             properties=op.properties,
         )
+        if op in self.return_targets:
+            self.return_targets[new_apply] = self.return_targets.pop(op)
+        if op in self.return_origins:
+            self.return_origins[new_apply] = self.return_origins.pop(op)
         rewriter.replace(op, new_apply)
 
 
@@ -708,7 +715,7 @@ class ConvertStencilToLLMLIRPass(ModulePass):
         the_one_pass = PatternRewriteWalker(
             GreedyRewritePatternApplier(
                 [
-                    ApplyOpFieldSubviews(),
+                    ApplyOpFieldSubviews(return_targets, return_origins),
                     ApplyOpToParallel(return_targets),
                     BufferOpToMemRef(return_targets),
                     StencilStoreToSubview(return_targets),

@@ -1091,3 +1091,32 @@ func.func @buffered_combine(%115: !stencil.field<?x?xf64>) {
 // CHECK-NEXT:     func.return
 // CHECK-NEXT:   }
 // CHECK-NEXT: }
+
+// -----
+
+// An apply that reads a field and still returns a temp is lowered into its store target.
+func.func @apply_field_arg_with_result(%a: !stencil.field<[-1,9]xf64>, %b: !stencil.field<[-1,9]xf64>) {
+  %r = stencil.apply(%x = %a : !stencil.field<[-1,9]xf64>) -> (!stencil.temp<[0,8]xf64>) {
+    %v = stencil.access %x[1] : !stencil.field<[-1,9]xf64>
+    stencil.return %v : f64
+  }
+  stencil.store %r to %b(<[0], [8]>) : !stencil.temp<[0,8]xf64> to !stencil.field<[-1,9]xf64>
+  func.return
+}
+
+// CHECK:       func.func @apply_field_arg_with_result(%a: memref<10xf64>, %b: memref<10xf64>) {
+// CHECK-NEXT:    %b_storeview = memref.subview %b[1] [8] [1] : memref<10xf64> to memref<8xf64, strided<[1], offset: 1>>
+// CHECK-NEXT:    %x = memref.subview %a[0] [10] [1] : memref<10xf64> to memref<10xf64, strided<[1]>>
+// CHECK-NEXT:    %0 = arith.constant 0 : index
+// CHECK-NEXT:    %1 = arith.constant 1 : index
+// CHECK-NEXT:    %2 = arith.constant 8 : index
+// CHECK-NEXT:    "scf.parallel"(%0, %2, %1) <{operandSegmentSizes = array<i32: 1, 1, 1, 0>}> ({
+// CHECK-NEXT:    ^bb0(%3: index):
+// CHECK-NEXT:      %4 = arith.constant 2 : index
+// CHECK-NEXT:      %5 = arith.addi %3, %4 : index
+// CHECK-NEXT:      %v = memref.load %x[%5] : memref<10xf64, strided<[1]>>
+// CHECK-NEXT:      memref.store %v, %b_storeview[%3] : memref<8xf64, strided<[1], offset: 1>>
+// CHECK-NEXT:      scf.reduce
+// CHECK-NEXT:    }) : (index, index, index) -> ()
+// CHECK-NEXT:    func.return
+// CHECK-NEXT:  }
